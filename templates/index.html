@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ggx的设计 — PDF Chat</title>
+    <style>
+        :root {
+            --bg: #f7f7f8;
+            --surface: #ffffff;
+            --sidebar-bg: #f9fafb;
+            --border: #e5e5e7;
+            --border-light: #ececf1;
+            --text: #1f1f23;
+            --text-secondary: #6b6b7b;
+            --text-muted: #9b9bac;
+            --accent: #0f766e;
+            --accent-light: #e6f2f1;
+            --accent-hover: #0d5f58;
+            --user-bubble: #f0f0f5;
+            --assistant-bubble: #ffffff;
+            --shadow-sm: 0 1px 2px rgba(0,0,0,.04);
+            --shadow: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+            --shadow-lg: 0 4px 16px rgba(0,0,0,.06);
+            --radius-sm: 8px;
+            --radius: 12px;
+            --radius-lg: 16px;
+            --transition: 0.2s cubic-bezier(.4,0,.2,1);
+        }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh; display:flex; flex-direction:column;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ── Header ── */
+        header {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 0 24px; height: 52px;
+            display:flex; align-items:center; justify-content:space-between;
+            flex-shrink: 0;
+        }
+        header h1 {
+            font-size: 15px; font-weight: 600; letter-spacing: -0.01em;
+        }
+        .brand-dot { color: var(--accent); }
+        .status {
+            display:flex; align-items:center; gap: 8px;
+            font-size: 13px; color: var(--text-secondary);
+        }
+        .status-dot {
+            width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+        }
+        .status-dot.online  { background: #22c55e; box-shadow: 0 0 6px rgba(34,197,94,.4); }
+        .status-dot.offline { background: #ef4444; box-shadow: 0 0 6px rgba(239,68,68,.3); }
+        .status-dot.loading { background: #f59e0b; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+        /* ── Layout ── */
+        main { flex:1; display:flex; overflow:hidden; }
+
+        /* ── Sidebar ── */
+        .sidebar {
+            width: 300px; flex-shrink: 0;
+            background: var(--sidebar-bg);
+            border-right: 1px solid var(--border);
+            display:flex; flex-direction:column; gap: 16px;
+            padding: 20px;
+            overflow-y: auto;
+        }
+        .sidebar-section-title {
+            font-size: 11px; font-weight: 600; text-transform: uppercase;
+            letter-spacing: 0.05em; color: var(--text-muted);
+        }
+        .upload-zone {
+            border: 2px dashed var(--border);
+            border-radius: var(--radius);
+            padding: 28px 20px; text-align: center; cursor: pointer;
+            transition: var(--transition);
+            background: var(--surface);
+        }
+        .upload-zone:hover { border-color: var(--accent); background: var(--accent-light); }
+        .upload-zone.drag-over { border-color: var(--accent); background: var(--accent-light); transform: scale(1.01); }
+        .upload-zone.has-file { border-color: #22c55e; border-style: solid; background: #f0fdf6; }
+        .upload-icon { font-size: 32px; margin-bottom: 8px; display:block; }
+        .upload-hint { font-size: 13px; color: var(--text-secondary); }
+        .upload-hint strong { color: var(--accent); }
+        .file-info {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 12px; font-size: 13px;
+        }
+        .file-info .name { font-weight: 600; color: var(--text); word-break: break-all; }
+        .file-info .meta { color: var(--text-muted); margin-top: 2px; font-size: 12px; }
+        .file-info .badge {
+            display:inline-block; background: #dcfce7; color: #16a34a;
+            padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 500;
+            margin-top: 6px;
+        }
+
+        .model-select {
+            width: 100%; padding: 9px 12px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text); font-size: 13px; cursor: pointer;
+            transition: var(--transition);
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b6b7b' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: right 12px center;
+            padding-right: 32px;
+        }
+        .model-select:focus { outline:none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,118,110,.1); }
+
+        .btn {
+            padding: 9px 16px; border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text-secondary); font-size: 13px; font-weight: 500;
+            cursor: pointer; transition: var(--transition);
+        }
+        .btn:hover { background: var(--bg); color: var(--text); }
+        .btn-primary {
+            background: var(--accent); color: #fff; border-color: var(--accent);
+        }
+        .btn-primary:hover { background: var(--accent-hover); }
+
+        /* ── Chat Area ── */
+        .chat-area {
+            flex:1; display:flex; flex-direction:column;
+            background: var(--bg); min-width:0;
+        }
+        .messages {
+            flex:1; overflow-y:auto; padding: 24px;
+            display:flex; flex-direction:column; gap: 20px;
+            scroll-behavior: smooth;
+        }
+        .messages .empty-state {
+            flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+            text-align:center; padding: 40px;
+        }
+        .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
+        .empty-state h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+        .empty-state p { color: var(--text-secondary); font-size: 14px; max-width: 360px; line-height: 1.5; }
+
+        .message {
+            max-width: 80%; display:flex; flex-direction:column; gap: 4px;
+            animation: fadeIn .25s ease;
+        }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+        .message.user { align-self: flex-end; }
+        .message.assistant { align-self: flex-start; }
+        .message.system { align-self: center; max-width: 100%; }
+
+        .bubble {
+            padding: 12px 16px; border-radius: var(--radius-lg);
+            font-size: 14px; line-height: 1.65; word-wrap: break-word;
+        }
+        .message.user .bubble {
+            background: var(--user-bubble); border-bottom-right-radius: 4px;
+        }
+        .message.assistant .bubble {
+            background: var(--surface);
+            border: 1px solid var(--border-light);
+            border-bottom-left-radius: 4px;
+            box-shadow: var(--shadow-sm);
+        }
+        .message.system .bubble {
+            background: transparent; color: var(--text-muted);
+            font-size: 12px; text-align: center; padding: 4px 12px;
+        }
+        .message.error .bubble {
+            background: #fef2f2; border: 1px solid #fecaca;
+            color: #991b1b; font-size: 13px;
+        }
+
+        /* Citations */
+        .citations {
+            margin-top: 14px; padding-top: 12px;
+            border-top: 1px solid var(--border-light);
+        }
+        .citations-title {
+            font-size: 12px; font-weight: 600; color: var(--text-secondary);
+            margin-bottom: 8px; display:flex; align-items:center; gap: 6px;
+        }
+        .citation {
+            background: var(--accent-light);
+            border-left: 3px solid var(--accent);
+            padding: 10px 14px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+            margin-top: 6px; font-size: 13px;
+        }
+        .citation .ref { font-weight: 700; color: var(--accent); }
+        .citation .page { color: var(--text-muted); margin-left: 6px; font-size: 12px; }
+        .citation .score { color: var(--text-muted); font-size: 11px; margin-left: auto; }
+        .citation .preview {
+            margin-top: 4px; color: var(--text-secondary);
+            font-style: italic; font-size: 12px; line-height: 1.5;
+        }
+        .citation-header { display:flex; align-items:center; }
+
+        /* Markdown */
+        .bubble.markdown code { background: #f1f1f5; padding: 2px 6px; border-radius: 4px; font-size: .9em; }
+        .bubble.markdown pre { background: #1e1e2e; color: #cdd6f4; padding: 14px; border-radius: var(--radius-sm); overflow-x: auto; margin: 8px 0; font-size: 13px; }
+        .bubble.markdown p { margin: 4px 0; }
+        .bubble.markdown strong[style] { font-size: inherit; }
+
+        /* ── Input ── */
+        .input-area {
+            padding: 16px 24px 20px;
+            border-top: 1px solid var(--border);
+            background: var(--surface);
+        }
+        .input-row {
+            display:flex; gap: 10px;
+            background: var(--bg); border-radius: var(--radius-lg);
+            border: 1px solid var(--border);
+            padding: 6px 6px 6px 18px;
+            transition: var(--transition);
+        }
+        .input-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,118,110,.1); }
+        .input-row input {
+            flex:1; border:none; background:transparent; padding: 8px 0;
+            font-size: 14px; color: var(--text); outline:none;
+        }
+        .input-row input::placeholder { color: var(--text-muted); }
+        .input-row input:disabled { opacity:.4; }
+        .send-btn {
+            width: 36px; height: 36px; border-radius: 50%;
+            background: var(--accent); color: #fff; border: none;
+            cursor: pointer; font-size: 16px; flex-shrink: 0;
+            display:flex; align-items:center; justify-content:center;
+            transition: var(--transition);
+        }
+        .send-btn:hover { background: var(--accent-hover); }
+        .send-btn:disabled { opacity:.3; cursor:not-allowed; }
+
+        /* ── Spinner ── */
+        .spinner {
+            display:inline-block; width:18px; height:18px;
+            border:2px solid var(--border); border-top-color: var(--accent);
+            border-radius:50%; animation: spin .7s linear infinite; vertical-align:middle; margin-right:6px;
+        }
+        @keyframes spin { to{transform:rotate(360deg)} }
+
+        /* ── Scrollbar ── */
+        .messages::-webkit-scrollbar { width: 5px; }
+        .messages::-webkit-scrollbar-thumb { background: #d1d1d6; border-radius: 99px; }
+        .sidebar::-webkit-scrollbar { width: 4px; }
+        .sidebar::-webkit-scrollbar-thumb { background: #d1d1d6; border-radius: 99px; }
+    </style>
+</head>
+<body>
+<header>
+    <h1><span class="brand-dot">●</span> ggx的设计</h1>
+    <div class="status">
+        <span id="status-dot" class="status-dot loading"></span>
+        <span id="status-text">连接检测中…</span>
+    </div>
+</header>
+
+<main>
+    <aside class="sidebar">
+        <div class="sidebar-section-title">📄 文档</div>
+        <div id="upload-zone" class="upload-zone" onclick="document.getElementById('file-input').click()">
+            <span class="upload-icon">📂</span>
+            <span class="upload-hint">拖拽 PDF 到此处<br>或 <strong>点击选择文件</strong></span>
+            <input type="file" id="file-input" accept=".pdf" style="display:none" onchange="handleFileSelect(event)">
+        </div>
+        <div id="file-info" class="file-info" style="display:none"></div>
+
+        <div class="sidebar-section-title">🤖 模型</div>
+        <select id="model-select" class="model-select" onchange="onModelChange()">
+            <option value="">自动检测…</option>
+        </select>
+
+        <div style="flex:1"></div>
+        <button class="btn" onclick="clearChat()">🗑 清空对话</button>
+        <div style="font-size:11px;color:var(--text-muted);text-align:center">
+            Powered by Ollama · ChromaDB · Flask
+        </div>
+    </aside>
+
+    <section class="chat-area">
+        <div id="messages" class="messages">
+            <div class="empty-state">
+                <span class="icon">📄</span>
+                <h2>开始使用</h2>
+                <p>上传一份 PDF 文档，然后输入问题。AI 会从你的文档中查找答案，并附上来源引用。</p>
+            </div>
+        </div>
+        <div class="input-area">
+            <div class="input-row">
+                <input type="text" id="query-input" placeholder="基于文档提问…" disabled onkeydown="if(event.key==='Enter')sendMessage()">
+                <button class="send-btn" id="send-btn" onclick="sendMessage()" disabled>↑</button>
+            </div>
+        </div>
+    </section>
+</main>
+
+<script>
+let currentDocId = null;
+let currentFilename = null;
+let isProcessing = false;
+let availableModels = [];
+
+async function init() {
+    await checkStatus();
+    await loadModels();
+    setupDragDrop();
+}
+init();
+
+async function checkStatus() {
+    try {
+        const resp = await fetch('/api/check');
+        const data = await resp.json();
+        const dot = document.getElementById('status-dot');
+        const text = document.getElementById('status-text');
+        if (data.ollama) {
+            dot.className = 'status-dot online';
+            text.textContent = 'Ollama 已连接';
+        } else if (data.openai) {
+            dot.className = 'status-dot online';
+            text.textContent = 'API 已就绪';
+        } else {
+            dot.className = 'status-dot offline';
+            text.textContent = '模型未连接';
+        }
+    } catch(e) {
+        document.getElementById('status-dot').className = 'status-dot offline';
+        document.getElementById('status-text').textContent = '后端离线';
+    }
+}
+
+async function loadModels() {
+    try {
+        const resp = await fetch('/api/models');
+        const data = await resp.json();
+        availableModels = data.models || [];
+        const select = document.getElementById('model-select');
+        select.innerHTML = '';
+        if (availableModels.length > 0) {
+            availableModels.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m; opt.textContent = m;
+                select.appendChild(opt);
+            });
+        } else {
+            const opt = document.createElement('option');
+            opt.value = ''; opt.textContent = '（暂无模型）';
+            select.appendChild(opt);
+        }
+    } catch(e) { console.error(e); }
+}
+
+function setupDragDrop() {
+    const zone = document.getElementById('upload-zone');
+    ['dragover','dragenter'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.add('drag-over'); }));
+    ['dragleave','drop'].forEach(ev => zone.addEventListener(ev, () => zone.classList.remove('drag-over')));
+    zone.addEventListener('drop', e => {
+        e.preventDefault();
+        const files = e.dataTransfer.files;
+        if (files.length > 0) uploadFile(files[0]);
+    });
+}
+
+function handleFileSelect(event) {
+    const file = event.target.files[0];
+    if (file) uploadFile(file);
+}
+
+async function uploadFile(file) {
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+        alert('仅支持 PDF 文件');
+        return;
+    }
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const zone = document.getElementById('upload-zone');
+    zone.classList.add('has-file');
+    zone.querySelector('.upload-icon').textContent = '⏳';
+    zone.querySelector('.upload-hint').innerHTML = '正在解析文档…';
+
+    try {
+        const resp = await fetch('/api/upload', { method:'POST', body:formData });
+        const data = await resp.json();
+        if (data.error) {
+            alert('上传失败: ' + data.error);
+            resetUploadUI();
+            return;
+        }
+        currentDocId = data.doc_id;
+        currentFilename = data.filename;
+
+        zone.querySelector('.upload-icon').textContent = '✅';
+        zone.querySelector('.upload-hint').innerHTML = '文档已就绪<br><span style="font-size:12px;color:var(--text-muted)">可上传新文档替换</span>';
+
+        const fi = document.getElementById('file-info');
+        fi.style.display = 'block';
+        fi.innerHTML = `<div class="name">📎 ${escapeHtml(data.filename)}</div>
+                        <div class="meta">${data.chunks} 个文本块</div>
+                        <span class="badge">已索引</span>`;
+
+        document.getElementById('query-input').disabled = false;
+        document.getElementById('send-btn').disabled = false;
+
+        addMessage('system', `已加载「${data.filename}」`);
+    } catch(e) {
+        alert('上传失败: ' + e.message);
+        resetUploadUI();
+    }
+}
+
+function resetUploadUI() {
+    const zone = document.getElementById('upload-zone');
+    zone.classList.remove('has-file');
+    zone.querySelector('.upload-icon').textContent = '📂';
+    zone.querySelector('.upload-hint').innerHTML = '拖拽 PDF 到此处<br>或 <strong>点击选择文件</strong>';
+    document.getElementById('file-info').style.display = 'none';
+}
+
+async function sendMessage() {
+    if (isProcessing) return;
+    const input = document.getElementById('query-input');
+    const query = input.value.trim();
+    if (!query || !currentDocId) return;
+
+    input.value = ''; input.disabled = true;
+    document.getElementById('send-btn').disabled = true;
+    isProcessing = true;
+    addMessage('user', query);
+
+    const loadingDiv = addMessage('assistant', '<span class="spinner"></span> 搜索文档中…');
+    try {
+        const model = document.getElementById('model-select').value || '';
+        const resp = await fetch('/api/chat', {
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({ query, doc_id: currentDocId, model })
+        });
+        const data = await resp.json();
+
+        if (data.error) {
+            loadingDiv.className = 'message error';
+            loadingDiv.querySelector('.bubble').innerHTML = `❌ ${escapeHtml(data.error)}`;
+        } else {
+            let html = renderMarkdown(data.answer);
+            if (data.sources && data.sources.length > 0) {
+                html += `<div class="citations">
+                    <div class="citations-title">📚 来源引用 (${data.sources.length} 条)</div>`;
+                data.sources.forEach(s => {
+                    html += `<div class="citation">
+                        <div class="citation-header">
+                            <span class="ref">[${s.ref}]</span>
+                            <span class="page">第 ${s.page} 页</span>
+                            <span class="score">相似度 ${(s.score*100).toFixed(1)}%</span>
+                        </div>
+                        <div class="preview">"${escapeHtml(s.text_preview)}"</div>
+                    </div>`;
+                });
+                html += '</div>';
+            }
+            loadingDiv.querySelector('.bubble').innerHTML = html;
+            loadingDiv.querySelector('.bubble').classList.add('markdown');
+        }
+    } catch(e) {
+        loadingDiv.className = 'message error';
+        loadingDiv.querySelector('.bubble').innerHTML = `❌ 请求失败: ${escapeHtml(e.message)}`;
+    } finally {
+        input.disabled = false;
+        document.getElementById('send-btn').disabled = false;
+        isProcessing = false;
+        input.focus();
+        scrollToBottom();
+    }
+}
+
+function addMessage(role, content) {
+    const container = document.getElementById('messages');
+    // Remove empty state if present
+    const es = container.querySelector('.empty-state');
+    if (es) es.remove();
+
+    const div = document.createElement('div');
+    div.className = `message ${role}`;
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    if (role === 'assistant') bubble.classList.add('markdown');
+    bubble.innerHTML = role === 'assistant' ? renderMarkdown(content) : escapeHtml(content);
+    div.appendChild(bubble);
+    container.appendChild(div);
+    scrollToBottom();
+    return div;
+}
+
+function scrollToBottom() {
+    const msgs = document.getElementById('messages');
+    requestAnimationFrame(() => msgs.scrollTop = msgs.scrollHeight);
+}
+
+function clearChat() {
+    const container = document.getElementById('messages');
+    container.innerHTML = `<div class="empty-state">
+        <span class="icon">📄</span><h2>开始使用</h2>
+        <p>上传一份 PDF 文档，然后输入问题。AI 会从你的文档中查找答案，并附上来源引用。</p>
+    </div>`;
+}
+
+function onModelChange() {
+    const m = document.getElementById('model-select').value;
+    if (m) addMessage('system', `已切换至 ${m}`);
+}
+
+function escapeHtml(text) {
+    const d = document.createElement('div');
+    d.textContent = text;
+    return d.innerHTML;
+}
+
+function renderMarkdown(text) {
+    let html = escapeHtml(text);
+    html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+    html = html.replace(/```(\w*)\n?([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    html = html.replace(/\n/g, '<br>');
+    html = html.replace(/\[(\d+)\]/g, '<strong style="color:var(--accent)">[$1]</strong>');
+    return html;
+}
+</script>
+</body>
+</html>
